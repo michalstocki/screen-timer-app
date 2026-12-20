@@ -19,6 +19,8 @@ internal sealed class OverlayManager : IDisposable
     public bool IsVisible => windows.Count > 0;
 
     public event Action<int, string>? ExtendRequested;
+    public event Action? ContinueBreakRequested;
+    public event Action? ResumeRequested;
 
     public OverlayManager(bool dev)
     {
@@ -36,6 +38,8 @@ internal sealed class OverlayManager : IDisposable
         {
             var window = new OverlayWindow(interactive: screen.Primary, dev) { Target = screen.Bounds };
             window.ExtendRequested += (minutes, code) => ExtendRequested?.Invoke(minutes, code);
+            window.ContinueBreakRequested += () => ContinueBreakRequested?.Invoke();
+            window.ResumeRequested += () => ResumeRequested?.Invoke();
             windows.Add(window);
             window.Show();
         }
@@ -59,7 +63,7 @@ internal sealed class OverlayManager : IDisposable
     {
         lastShown = status;
         foreach (var window in windows)
-            window.Update(remainingSec, status.ExtensionMinutes, status.CodeConfigured, status.LockoutSec);
+            window.Update(remainingSec, status.ResumableSec, status.ExtensionMinutes, status.CodeConfigured, status.LockoutSec);
     }
 
     public void SetBusy(bool busy)

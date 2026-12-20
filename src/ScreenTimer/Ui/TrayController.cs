@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Threading;
 using ScreenTimer.Client;
 using ScreenTimer.Core;
+using ScreenTimer.Native;
 using Forms = System.Windows.Forms;
 
 namespace ScreenTimer.Ui;
@@ -17,14 +18,17 @@ namespace ScreenTimer.Ui;
 internal sealed class TrayController : IDisposable
 {
     readonly IStateClient client;
+    readonly bool dev;
     readonly Forms.NotifyIcon tray;
     readonly Forms.ToolStripMenuItem statusItem;
+    readonly Forms.ToolStripMenuItem startBreakItem;
     readonly DispatcherTimer timer;
     readonly OverlayManager overlays;
 
     WarningWindow? warning;
     bool warned;
     bool polling;
+    int commandsSent;
     StatusDto? last;
     DateTime lastReplyUtc = DateTime.MinValue;
     string shownIconKey = "";
@@ -32,10 +36,13 @@ internal sealed class TrayController : IDisposable
     public TrayController(IStateClient client, bool dev)
     {
         this.client = client;
+        this.dev = dev;
 
         statusItem = new Forms.ToolStripMenuItem("Łączenie z usługą…") { Enabled = false };
+        startBreakItem = new Forms.ToolStripMenuItem("Rozpocznij przerwę teraz", null, (_, _) => OnStartBreak()) { Enabled = false };
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add(statusItem);
+        menu.Items.Add(startBreakItem);
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Ustawienia (administrator)…", null, (_, _) => OpenSettings());
         menu.Items.Add("O programie", null, (_, _) => Forms.MessageBox.Show(
@@ -48,6 +55,8 @@ internal sealed class TrayController : IDisposable
 
         overlays = new OverlayManager(dev);
         overlays.ExtendRequested += OnExtendRequested;
+        overlays.ContinueBreakRequested += LockScreen;
+        overlays.ResumeRequested += OnResumeRequested;
 
         timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += async (_, _) => await Poll();
@@ -65,7 +74,9 @@ internal sealed class TrayController : IDisposable
         polling = true;
         try
         {
+            var sent = commandsSent;
             var status = await client.GetStatusAsync();
+            if (sent != commandsSent) return; // answered before the user's command, so already out of date
             if (status is null) OnDisconnected();
             else Apply(status);
         }
@@ -79,6 +90,7 @@ internal sealed class TrayController : IDisposable
     {
         last = status;
         lastReplyUtc = DateTime.UtcNow;
+        startBreakItem.Enabled = status.Known && status.Phase == Phase.Session;
 
         if (!status.Known)
         {
@@ -148,7 +160,41 @@ internal sealed class TrayController : IDisposable
         {
             SetIcon("!", TrayIconRenderer.Idle);
             SetTooltip("Brak połączenia z usługą limitu czasu");
+            startBreakItem.Enabled = false;
         }
+    }
+
+    async void OnStartBreak()
+    {
+        commandsSent++;
+        var status = await client.StartBreakAsync();
+        if (status is null)
+        {
+            tray.ShowBalloonTip(5000, "Nie udało się rozpocząć przerwy", "Brak połączenia z usługą. Spróbuj ponownie.",
+                Forms.ToolTipIcon.Warning);
+            return;
+        }
+
+        // Cover the screen first, so the choice is already there when the user unlocks Windows.
+        Apply(status);
+        if (status.Phase == Phase.Break) LockScreen();
+    }
+
+    async void OnResumeRequested()
+    {
+        overlays.SetBusy(true);
+        commandsSent++;
+        var status = await client.ResumeAsync();
+        overlays.SetBusy(false);
+
+        if (status is null) overlays.ShowMessage("Brak połączenia z usługą. Spróbuj ponownie.");
+        else Apply(status);
+    }
+
+    /// <summary>The --dev demo has no service to notice the lock, so it leaves Windows unlocked.</summary>
+    void LockScreen()
+    {
+        if (!dev) NativeMethods.LockWorkStation();
     }
 
     async void OnExtendRequested(int minutes, string code)

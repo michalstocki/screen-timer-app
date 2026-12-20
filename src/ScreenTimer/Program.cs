@@ -62,7 +62,8 @@ internal static class Program
     {
         var dev = flags.Contains("--dev");
 
-        using var singleInstance = new Mutex(true, "Local\\ScreenTimer.Tray", out var first);
+        // The demo has its own name so it can run next to an installed copy.
+        using var singleInstance = new Mutex(true, dev ? "Local\\ScreenTimer.Tray.Dev" : "Local\\ScreenTimer.Tray", out var first);
         if (!first) return 0;
 
         if (!dev)

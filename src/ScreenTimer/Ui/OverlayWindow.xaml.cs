@@ -25,6 +25,12 @@ public partial class OverlayWindow : Window
     /// <summary>Raised with the chosen extension length and the typed code.</summary>
     internal event Action<int, string>? ExtendRequested;
 
+    /// <summary>Raised when the user chooses to go on with an early break.</summary>
+    internal event Action? ContinueBreakRequested;
+
+    /// <summary>Raised when the user chooses to cut an early break short.</summary>
+    internal event Action? ResumeRequested;
+
     internal OverlayWindow(bool interactive, bool dev)
     {
         this.interactive = interactive;
@@ -35,6 +41,7 @@ public partial class OverlayWindow : Window
         {
             ExtendPanel.Visibility = Visibility.Collapsed;
             SwitchButton.Visibility = Visibility.Collapsed;
+            Message.Visibility = Visibility.Collapsed;
         }
 
         SourceInitialized += (_, _) => ApplyBounds();
@@ -66,10 +73,19 @@ public partial class OverlayWindow : Window
         if (interactive && !IsActive) Activate();
     }
 
-    internal void Update(double remainingSec, int[] options, bool codeConfigured, double lockoutSec)
+    /// <param name="resumableSec">Session time the user can go back to, or null when the break is mandatory.</param>
+    internal void Update(double remainingSec, double? resumableSec, int[] options, bool codeConfigured, double lockoutSec)
     {
         Countdown.Text = TimeFormat.Clock(remainingSec);
+        Heading.Text = resumableSec is null ? "Czas na przerwę" : "Przerwa jeszcze trwa";
         if (!interactive) return;
+
+        ShowChoice(resumableSec is not null);
+        if (resumableSec is { } left)
+        {
+            ResumeTime.Text = TimeFormat.Words(left);
+            return;
+        }
 
         canExtend = codeConfigured;
         if (!options.SequenceEqual(builtOptions)) BuildOptions(options);
@@ -97,6 +113,7 @@ public partial class OverlayWindow : Window
     {
         busy = value;
         SetOptionsEnabled(canExtend && !value);
+        ResumeButton.IsEnabled = !value;
     }
 
     internal void ShowMessage(string text)
@@ -105,6 +122,13 @@ public partial class OverlayWindow : Window
         Message.Text = text;
         CodeBox.Clear();
         CodeBox.Focus();
+    }
+
+    /// <summary>Switches between the early-break choice and the code entry of a mandatory break.</summary>
+    void ShowChoice(bool choice)
+    {
+        ResumePanel.Visibility = choice ? Visibility.Visible : Visibility.Collapsed;
+        Tip.Visibility = ExtendPanel.Visibility = SwitchButton.Visibility = choice ? Visibility.Collapsed : Visibility.Visible;
     }
 
     void BuildOptions(int[] options)
@@ -135,6 +159,18 @@ public partial class OverlayWindow : Window
     }
 
     void OnSwitchAccount(object sender, RoutedEventArgs e) => NativeMethods.LockWorkStation();
+
+    void OnContinueBreak(object sender, RoutedEventArgs e)
+    {
+        Message.Text = "";
+        ContinueBreakRequested?.Invoke();
+    }
+
+    void OnResume(object sender, RoutedEventArgs e)
+    {
+        Message.Text = "";
+        ResumeRequested?.Invoke();
+    }
 
     void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {

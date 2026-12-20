@@ -11,7 +11,7 @@ using ScreenTimer.Native;
 
 namespace ScreenTimer.Service;
 
-/// <summary>Serves the tray apps: they ask for their own status and send extension requests.</summary>
+/// <summary>Serves the tray apps: they ask for their own status, start or cut short a break and send extension requests.</summary>
 internal sealed class PipeServer
 {
     readonly TimerEngine engine;
@@ -128,6 +128,13 @@ internal sealed class PipeServer
             if (result == ExtendResult.Ok) stateChanged();
             ServiceLog.Write($"Extend {request.Minutes} min for {sid}: {result}");
             return new Response { Result = result, LockoutSec = lockout, Status = engine.GetStatus(sid, now) };
+        }
+
+        if (request.Cmd is Protocol.StartBreakCommand or Protocol.ResumeCommand)
+        {
+            var changed = request.Cmd == Protocol.StartBreakCommand ? engine.StartBreak(sid, now) : engine.ResumeSession(sid, now);
+            if (changed) stateChanged();
+            ServiceLog.Write($"{request.Cmd} for {sid}: {(changed ? "Ok" : "Ignored")}");
         }
 
         return new Response { Status = engine.GetStatus(sid, now) };

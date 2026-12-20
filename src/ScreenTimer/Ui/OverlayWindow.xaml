@@ -15,13 +15,13 @@
 
     <Grid>
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="560">
-            <TextBlock Text="Czas na przerwę" FontSize="36" FontWeight="SemiBold"
+            <TextBlock x:Name="Heading" Text="Czas na przerwę" FontSize="36" FontWeight="SemiBold"
                        Foreground="{StaticResource TextPrimary}" HorizontalAlignment="Center" />
             <TextBlock x:Name="Countdown" Text="30:00" FontSize="110" FontWeight="Light"
                        Foreground="{StaticResource Accent}" HorizontalAlignment="Center" Margin="0,12,0,0" />
             <TextBlock Text="do końca przerwy" FontSize="20" Foreground="{StaticResource TextMuted}"
                        HorizontalAlignment="Center" />
-            <TextBlock Text="Odejdź od komputera, rozprostuj się i odpocznij wzrok."
+            <TextBlock x:Name="Tip" Text="Odejdź od komputera, rozprostuj się i odpocznij wzrok."
                        FontSize="18" Foreground="{StaticResource TextMuted}"
                        HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,28,0,0" />
 
@@ -33,9 +33,30 @@
                              AutomationProperties.Name="Kod blokady" />
                 <StackPanel x:Name="OptionsPanel" Orientation="Horizontal" HorizontalAlignment="Center"
                             Margin="0,16,0,0" />
-                <TextBlock x:Name="Message" FontSize="16" Foreground="{StaticResource Danger}"
-                           HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0" />
             </StackPanel>
+
+            <!-- Shown instead of the code when the user left before the session was used up. -->
+            <StackPanel x:Name="ResumePanel" Margin="0,28,0,0" Visibility="Collapsed">
+                <TextBlock FontSize="18" Foreground="{StaticResource TextPrimary}" TextWrapping="Wrap"
+                           TextAlignment="Center" LineHeight="27">
+                    <Run Text="Jeśli przerwiesz przerwę teraz, nie dostaniesz nowej pełnej sesji. Wrócisz tylko do czasu, który został z poprzedniej:" />
+                    <Run x:Name="ResumeTime" FontWeight="Bold" Foreground="{StaticResource Accent}" />
+                </TextBlock>
+                <TextBlock Text="Gdy ten czas się skończy, zacznie się cała przerwa od nowa i nie będzie można jej pominąć."
+                           FontSize="16" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"
+                           TextAlignment="Center" Margin="0,12,0,0" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,32,0,0">
+                    <Button Content="Kontynuuj przerwę" Style="{StaticResource PrimaryButton}" Click="OnContinueBreak" />
+                    <Button x:Name="ResumeButton" Content="Wróć do sesji" Style="{StaticResource SecondaryButton}"
+                            Click="OnResume" />
+                </StackPanel>
+                <TextBlock Text="„Kontynuuj przerwę” zablokuje ekran. Pełna sesja będzie czekać po końcu przerwy."
+                           FontSize="14" Foreground="{StaticResource TextMuted}" TextWrapping="Wrap"
+                           TextAlignment="Center" Margin="0,14,0,0" />
+            </StackPanel>
+
+            <TextBlock x:Name="Message" FontSize="16" Foreground="{StaticResource Danger}"
+                       HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,0" />
 
             <Button x:Name="SwitchButton" Content="Zablokuj / przełącz konto" Style="{StaticResource SecondaryButton}"
                     FontSize="16" HorizontalAlignment="Center" Margin="0,36,0,0" Click="OnSwitchAccount" />

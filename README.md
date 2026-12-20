@@ -13,6 +13,8 @@ i po 30 minutach przysłania ekran na 30-minutową przerwę.
 | 30 minut po zalogowaniu | Nowa sesja trwa 30 min (`SessionMinutes` w konfiguracji) |
 | Czas w zasobniku | Ikona w zasobniku pokazuje liczbę pozostałych minut (poniżej minuty sekundy); kolor: niebieski, pomarańczowy (≤ 5 min), czerwony (ostrzeżenie), zielony (przerwa). Pełny czas jest w podpowiedzi |
 | Ostrzeżenie | Na 2 minuty przed końcem pojawia się okno z odliczaniem i przypomnieniem o zapisaniu zmian |
+| Przerwa na żądanie | Tray → „Rozpocznij przerwę teraz" zaczyna przerwę od razu i blokuje ekran (Win+L). Kto kończy pracę z 10 minutami w zapasie, nie musi ich wykorzystywać: po 30 minutach przerwy dostaje pełną nową sesję |
+| Powrót przed końcem przerwy | Kto wyszedł przed końcem sesji (przerwa na żądanie, blokada ekranu, zamknięcie klapy, wylogowanie) i wraca, zanim przerwa minie, widzi pełnoekranowy komunikat z czasem do końca przerwy i informacją, że przerwanie jej da tylko czas pozostały z poprzedniej sesji (np. 10 min), a potem obowiązkową pełną przerwę. Do wyboru: „Kontynuuj przerwę" (blokuje ekran) albo „Wróć do sesji" |
 | Blokada ekranu | Nieprzezroczysta nakładka na wszystkich monitorach, zawsze na wierzchu; blokuje Win, Alt+Tab, Alt+Esc, Ctrl+Esc, Ctrl+Shift+Esc, Alt+F4 |
 | Przedłużenie | Kod + przycisk +5 / +10 / +15 min. Po 3 błędnych kodach rosnąca blokada prób (15 s, 30 s, … do 5 min) |
 | Przełączenie konta | Przycisk „Zablokuj / przełącz konto" (systemowe Zablokuj, Win+L) |
@@ -23,8 +25,10 @@ i po 30 minutach przysłania ekran na 30-minutową przerwę.
 ### Reguły liczenia czasu
 - Stan jest osobny dla każdego konta Windows.
 - Czas sesji biegnie tylko, gdy konto jest aktywne. Blokada ekranu, wylogowanie, przełączenie na inne konto i uśpienie go wstrzymują.
-- Nieobecność trwająca co najmniej tyle co przerwa (30 min) liczy się jako odpoczynek: po powrocie zaczyna się pełna nowa sesja. Krótsza nieobecność tylko wstrzymuje licznik.
-- Wyjście (zamknięcie klapy, blokada, wylogowanie, uśpienie) w oknie ostrzeżenia, czyli w ostatnich 2 minutach sesji (`WarningMinutes`), od razu zaczyna przerwę. Jeśli użytkownik wróci po 29 minutach, przerwie brakuje już tylko minuty, a nie 30 minut od nowa.
+- Wyjście przed końcem sesji (zamknięcie klapy, blokada, wylogowanie, uśpienie albo „Rozpocznij przerwę teraz") zaczyna przerwę w tej chwili. Niewykorzystany czas sesji jest zapamiętany.
+- Nieobecność trwająca co najmniej tyle co przerwa (30 min) liczy się jako odpoczynek: po powrocie zaczyna się pełna nowa sesja. Po krótszej nieobecności pojawia się komunikat: można dokończyć przerwę albo wrócić do zapamiętanego czasu, po którym przyjdzie obowiązkowa pełna przerwa. Ponowna blokada ekranu nie zaczyna przerwy od nowa, tylko ją kontynuuje.
+- Wyjście w oknie ostrzeżenia, czyli w ostatnich 2 minutach sesji (`WarningMinutes`), zaczyna obowiązkową przerwę, której nie da się przerwać. Jeśli użytkownik wróci po 29 minutach, przerwie brakuje już tylko minuty, a nie 30 minut od nowa.
+- Przerwa w liczeniu krótsza niż minuta, której usługa nie widziała (np. restart usługi), tylko wstrzymuje sesję, bez komunikatu.
 - Po przedłużeniu o 5/10/15 min, a potem upływie tego czasu, następuje kolejna pełna przerwa.
 
 ### Ochrona przed obejściem
@@ -96,6 +100,6 @@ $env:DOTNET_ROOT = "$PWD\.dotnet"                       # tylko przy uruchamiani
 ```
 
 Tryb `--dev` uruchamia samą aplikację bez usługi, ze skróconymi czasami (sesja 36 s, ostrzeżenie po 18 s, przerwa 36 s, kod `1234`).
-W tym trybie nakładkę zamyka klawisz Esc, a skróty klawiszowe nie są blokowane.
+W tym trybie nakładkę zamyka klawisz Esc, skróty klawiszowe nie są blokowane, a „Rozpocznij przerwę teraz" i „Kontynuuj przerwę" nie blokują ekranu Windows. Tryb ma osobną blokadę pojedynczego uruchomienia, więc działa obok zainstalowanej aplikacji.
 
 Struktura: `ScreenTimer.Core` (silnik czasu, konfiguracja, protokół, bez zależności od Windows), `ScreenTimer` (usługa, potok, interfejs WPF), `tests` (xUnit).

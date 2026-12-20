@@ -6,6 +6,8 @@ public static class Protocol
     public const string PipeName = "ScreenTimer.Control";
     public const string StatusCommand = "status";
     public const string ExtendCommand = "extend";
+    public const string StartBreakCommand = "start-break";
+    public const string ResumeCommand = "resume";
 }
 
 public sealed class Request

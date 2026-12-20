@@ -17,6 +17,12 @@ internal interface IStateClient
     Task<StatusDto?> GetStatusAsync();
 
     Task<ExtendOutcome?> ExtendAsync(int minutes, string code);
+
+    /// <summary>Starts a break now. Returns the status afterwards, null when the service cannot be reached.</summary>
+    Task<StatusDto?> StartBreakAsync();
+
+    /// <summary>Cuts an early break short. Returns the status afterwards, null when the service cannot be reached.</summary>
+    Task<StatusDto?> ResumeAsync();
 }
 
 internal sealed class PipeStateClient : IStateClient
@@ -26,6 +32,10 @@ internal sealed class PipeStateClient : IStateClient
     public Task<ExtendOutcome?> ExtendAsync(int minutes, string code) =>
         Send(new Request { Cmd = Protocol.ExtendCommand, Minutes = minutes, Code = code },
             r => r.Result is { } result ? new ExtendOutcome(result, r.LockoutSec) : null);
+
+    public Task<StatusDto?> StartBreakAsync() => Send(new Request { Cmd = Protocol.StartBreakCommand }, r => r.Status);
+
+    public Task<StatusDto?> ResumeAsync() => Send(new Request { Cmd = Protocol.ResumeCommand }, r => r.Status);
 
     static async Task<T?> Send<T>(Request request, Func<Response, T?> select) where T : class
     {
@@ -83,5 +93,17 @@ internal sealed class DevStateClient : IStateClient
     {
         var result = engine.TryExtend(Sid, minutes, code, DateTime.UtcNow, out var lockout);
         return Task.FromResult<ExtendOutcome?>(new ExtendOutcome(result, lockout));
+    }
+
+    public Task<StatusDto?> StartBreakAsync()
+    {
+        engine.StartBreak(Sid, DateTime.UtcNow);
+        return GetStatusAsync();
+    }
+
+    public Task<StatusDto?> ResumeAsync()
+    {
+        engine.ResumeSession(Sid, DateTime.UtcNow);
+        return GetStatusAsync();
     }
 }

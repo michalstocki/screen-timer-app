@@ -82,15 +82,166 @@ public class TimerEngineTests
     }
 
     [Fact]
-    public void Session_time_pauses_while_inactive()
+    public void Returning_early_offers_only_the_unused_session_time()
     {
         var e = new TimerEngine(() => Config());
         e.Tick(T0, Obs(true));
-        var now = Run(e, T0, 10 * 60, active: true);
-        now = Run(e, now, 10 * 60, active: false);
+        var now = Run(e, T0, 20 * 60, active: true);
+        now = Run(e, now, 25 * 60, active: false);
         now = Run(e, now, 1, active: true);
 
-        Assert.Equal(20 * 60, e.GetStatus(Sid, now).RemainingSec, 2);
+        var s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(10 * 60, s.ResumableSec!.Value, 2);
+        Assert.Equal(5 * 60, s.RemainingSec, 2);
+
+        Assert.True(e.ResumeSession(Sid, now));
+        s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Session, s.Phase);
+        Assert.Equal(10 * 60, s.RemainingSec, 2);
+        Assert.Null(s.ResumableSec);
+
+        now = Run(e, now, 10 * 60, active: true);
+        s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(30 * 60, s.RemainingSec, 2);
+        Assert.Null(s.ResumableSec); // this one is mandatory
+    }
+
+    [Fact]
+    public void User_can_start_a_break_at_any_time_and_earn_a_full_session()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 20 * 60, active: true);
+
+        Assert.True(e.StartBreak(Sid, now));
+        var s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(30 * 60, s.RemainingSec, 2);
+        Assert.Equal(10 * 60, s.ResumableSec!.Value, 2);
+        Assert.False(e.StartBreak(Sid, now)); // already running
+
+        now = Run(e, now, 30 * 60, active: true); // stayed in front of the covered screen
+        s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Session, s.Phase);
+        Assert.Equal(30 * 60, s.RemainingSec, 2);
+        Assert.Null(s.ResumableSec);
+    }
+
+    [Fact]
+    public void Locking_again_continues_the_same_break()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 20 * 60, active: true);
+        e.StartBreak(Sid, now);
+        now = Run(e, now, 15 * 60, active: false);
+        now = Run(e, now, 30, active: true); // reads the message, then chooses to go on with the break
+        now = Run(e, now, 10 * 60, active: false);
+
+        var s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(4 * 60 + 30, s.RemainingSec, 2);
+        Assert.Equal(10 * 60, s.ResumableSec!.Value, 2);
+
+        now = Run(e, now, 5 * 60, active: false);
+        now = Run(e, now, 1, active: true);
+        s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Session, s.Phase);
+        Assert.Equal(30 * 60, s.RemainingSec, 2);
+    }
+
+    [Fact]
+    public void Mandatory_break_cannot_be_cut_short()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        Assert.False(e.ResumeSession(Sid, T0)); // no break at all
+
+        var now = Run(e, T0, 30 * 60, active: true);
+        Assert.False(e.ResumeSession(Sid, now));
+        Assert.Equal(Phase.Break, e.GetStatus(Sid, now).Phase);
+    }
+
+    [Fact]
+    public void Break_started_during_the_warning_is_mandatory()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 29 * 60, active: true);
+
+        Assert.True(e.StartBreak(Sid, now));
+        Assert.Null(e.GetStatus(Sid, now).ResumableSec);
+        Assert.False(e.ResumeSession(Sid, now));
+    }
+
+    [Fact]
+    public void Resuming_after_the_break_ran_out_gives_a_full_session()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 20 * 60, active: true);
+        e.StartBreak(Sid, now);
+
+        now = now.AddMinutes(30); // the click arrives before the tick that would end the break
+        Assert.True(e.ResumeSession(Sid, now));
+        Assert.Equal(30 * 60, e.GetStatus(Sid, now).RemainingSec, 2);
+    }
+
+    [Fact]
+    public void Early_break_survives_service_restart_via_persisted_state()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 20 * 60, active: true);
+        e.StartBreak(Sid, now);
+
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            StateStore.Save(e.Snapshot(), path);
+            var restarted = new TimerEngine(() => Config(), StateStore.Load(path));
+            now = now.AddMinutes(5);
+            restarted.Tick(now, Obs(true));
+
+            var s = restarted.GetStatus(Sid, now);
+            Assert.Equal(Phase.Break, s.Phase);
+            Assert.Equal(25 * 60, s.RemainingSec, 2);
+            Assert.Equal(10 * 60, s.ResumableSec!.Value, 2);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Short_service_restart_only_pauses_the_session()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 5 * 60, active: true);
+
+        now = now.AddSeconds(30); // no ticks, but the user never left
+        e.Tick(now, Obs(true));
+
+        var s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Session, s.Phase);
+        Assert.Equal(25 * 60, s.RemainingSec, 2);
+    }
+
+    [Fact]
+    public void Short_service_restart_does_not_end_a_break_the_user_started()
+    {
+        var e = new TimerEngine(() => Config());
+        e.Tick(T0, Obs(true));
+        var now = Run(e, T0, 5 * 60, active: true);
+        e.StartBreak(Sid, now);
+
+        now = now.AddSeconds(30);
+        e.Tick(now, Obs(true));
+
+        var s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(29 * 60 + 30, s.RemainingSec, 2);
     }
 
     [Fact]
@@ -149,7 +300,7 @@ public class TimerEngineTests
     }
 
     [Fact]
-    public void Leaving_before_the_warning_only_pauses_the_session()
+    public void Leaving_before_the_warning_keeps_the_unused_time()
     {
         var e = new TimerEngine(() => Config());
         e.Tick(T0, Obs(true));
@@ -158,8 +309,8 @@ public class TimerEngineTests
         now = Run(e, now, 1, active: true);
 
         var s = e.GetStatus(Sid, now);
-        Assert.Equal(Phase.Session, s.Phase);
-        Assert.Equal(3 * 60, s.RemainingSec, 2);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(3 * 60, s.ResumableSec!.Value, 2);
     }
 
     [Fact]
@@ -199,9 +350,11 @@ public class TimerEngineTests
 
         now = now.AddMinutes(10); // laptop slept; no ticks
         e.Tick(now, Obs(true));
-        now = Run(e, now, 1, active: true);
 
-        Assert.Equal(25 * 60 - 1, e.GetStatus(Sid, now).RemainingSec, 2);
+        var s = e.GetStatus(Sid, now);
+        Assert.Equal(Phase.Break, s.Phase);
+        Assert.Equal(20 * 60, s.RemainingSec, 2); // the break began when the lid closed
+        Assert.Equal(25 * 60, s.ResumableSec!.Value, 2);
     }
 
     [Fact]
